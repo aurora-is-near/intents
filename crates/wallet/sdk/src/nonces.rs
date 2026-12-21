@@ -1,73 +1,63 @@
-use rand::Rng;
-
-#[cfg(feature = "tracing")]
-use tracing::{Level, instrument, trace};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// Semi-sequential nonce generation algorithm optimized for storage usage
 /// in case of multiple concurrent **non-coordinated** clients sign messages
 /// for the same wallet contract instance. This algorithm withstands signers
 /// restarts and allows more signers to join silently while keeping collision
 /// probability relatively low.
-///
-/// Unfortunately, [`.next()`](Self::next) needs a mutable reference and can't
-/// achieve the same using only atomics because of the partial CAS operation
-/// required when randomizing high 27 bits. See [`crate::RequestMessage::nonce`].
-///
-/// As a result, `ConcurrentNonces` doesn't implement [`Clone`](Clone). Clonable
-/// same-account signers are recommended to wrap it in `Arc<Mutex<_>>` instead of
-/// re-creating it every time, so that at least signers in the same process draw
-/// nonces from a single shared pool.
 #[derive(Debug)]
-pub struct ConcurrentNonces<R> {
-    next: u32,
-    rng: R,
-}
+pub struct ConcurrentNonces(AtomicU64);
 
-impl<R> ConcurrentNonces<R>
-where
-    R: Rng,
-{
-    /// 000000000000000000000000.11111
-    const BIT_POS_MASK: u32 = (1 << u32::BITS.ilog2()) - 1;
-
+impl ConcurrentNonces {
     #[inline]
-    pub const fn new(rng: R) -> Self {
-        Self { next: 0, rng }
+    pub fn new() -> Self {
+        Self(AtomicU64::new(rand::random::<u32>().into()))
     }
 
     /// Get the next semi-sequential nonce ready to use.
-    #[allow(clippy::should_implement_trait)]
-    #[cfg_attr(feature = "tracing", instrument(
-        level = Level::TRACE, skip_all, ret(Display),
-    ))]
-    #[inline]
-    pub fn next(&mut self) -> u32 {
-        // check if we're at block boundary
-        if self.next & Self::BIT_POS_MASK == 0 {
-            #[cfg(feature = "tracing")]
-            trace!(
-                current = %self.next,
-                "we're at block boundary, randomizing high 27 bits..."
-            );
+    #[allow(clippy::as_conversions, clippy::cast_possible_truncation)]
+    pub fn next(&self) -> u32 {
+        const SLOT_BITS: u32 = u32::BITS.ilog2(); // 5
+        // 000000000000000000000000000.11111
+        const SLOT_MASK: u32 = (1 << SLOT_BITS) - 1;
+        // 00000.111111111111111111111111111
+        const BUCKET_MASK: u32 = u32::MAX >> SLOT_BITS;
+        // 00000000000000000000000000000001.00000000000000000000000000000000
+        const TICKET_STEP: u64 = 1 << 32;
 
-            // randomize high 27 bits
-            self.next = self.rng.next_u32() & !Self::BIT_POS_MASK;
-        }
-        let n = self.next;
-        self.next = self.next.wrapping_add(1);
-        n
+        // state: [ ticket: high 32 bits ][ seed: low 32 bits ]
+        let state = self.0.fetch_add(TICKET_STEP, Relaxed);
+        let ticket = (state >> 32) as u32;
+        let seed = state as u32;
+
+        // ticket: [ group: high 27 bits ][ slot: low 5 bits ]
+        let group = ticket >> SLOT_BITS;
+        let slot = ticket & SLOT_MASK;
+
+        // bucket = (group * stride + seed) % 2^27
+        // * rotate by 13 (or any number in [6, 27]), so that five high bits
+        //   survive the modulo 2^27
+        // * set the least bit to 1: an odd stride makes this a bijection modulo 2^27
+        let stride = seed.rotate_left(13) | 1;
+        let bucket = group.wrapping_mul(stride).wrapping_add(seed) & BUCKET_MASK;
+
+        (bucket << SLOT_BITS) | slot
+    }
+
+    #[inline]
+    pub fn reseed(&self) {
+        // install the new seed and reset the ticket in one atomic store
+        self.0.store(rand::random::<u32>().into(), Relaxed);
     }
 }
 
-impl<R> Iterator for ConcurrentNonces<R>
-where
-    R: Rng,
-{
+impl Iterator for ConcurrentNonces {
     type Item = u32;
 
     /// Always returns the next nonce ready to use.
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        Some(self.next())
+        Some((*self).next())
     }
 }
 
@@ -75,8 +65,7 @@ where
 mod tests {
     use std::time::Duration;
 
-    use defuse_wallet::{State, Timestamp};
-    use rand::rng;
+    use defuse_wallet::{Commitment, State, Timestamp};
 
     use super::*;
 
@@ -85,23 +74,18 @@ mod tests {
         const ZBA_TIMEOUT: Duration = Duration::from_mins(15); // 15m
         const MAX_SIZE: usize = 770 - 100 - 40 - 64;
 
-        const PUBLIC_KEY: [u8; 64] = [0u8; 64];
-
-        let mut ns = ConcurrentNonces::new(rng());
+        let ns = ConcurrentNonces::new();
 
         for _ in 0..1000 {
-            let mut state = State::new(PUBLIC_KEY).timeout(ZBA_TIMEOUT);
+            let mut state = State::new(Commitment::default()).with_timeout(ZBA_TIMEOUT);
             let created_at = Timestamp::now() - Duration::from_mins(1);
 
             // 1 tx/s
             for _ in 0..=ZBA_TIMEOUT.as_secs() {
-                while state
+                state
                     .nonces
                     .commit(ns.next(), created_at, ZBA_TIMEOUT)
-                    .is_err()
-                {
-                    ns = ConcurrentNonces::new(rng());
-                }
+                    .expect("no collisions");
             }
 
             let serialized_len = borsh::to_vec(&state).unwrap().len();

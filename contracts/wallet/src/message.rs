@@ -20,8 +20,8 @@ use serde_with::DurationSeconds;
 pub type ChainId = String;
 
 /// Signable message containing [`Request`] to execute via
-/// [`w_execute_signed()`](crate::contract::Wallet::w_execute_signed) contract
-/// method.
+/// [`w_execute_signed()`](crate::contract::Wallet::w_execute_signed) method or as an
+/// [External Contract Call](https://github.com/near/NEPs/blob/master/neps/nep-0667.md).
 #[cfg_attr(
     feature = "serde",
     ::cfg_eval::cfg_eval,
@@ -36,17 +36,28 @@ pub type ChainId = String;
     cfg_attr(feature = "borsh-schema", derive(::borsh::BorshSchema))
 )]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RequestMessage {
-    /// _(Currently Unsupported)_
+pub struct OnchainMessage {
     /// A flag indicating whether the [signer](field@Self::signer_id) has authorized
     /// paying for the gas costs of executing this request from his own balance.
     ///
-    /// If _set_, then the [`w_execute_signed()`](crate::contract::Wallet::w_execute_signed)
-    /// method MAY be executed as External Contract Call, in which case the wallet's account
-    /// will incurs gas costs for the whole transaction.
+    /// If _not set_, then this request can only be relayed via
+    /// [`w_execute_signed()`](crate::contract::Wallet::w_execute_signed) and executed as a part of
+    /// another transaction.
     ///
-    /// If _not set_, then this request can only be relayed and executed as part of another
-    /// transaction.
+    /// If _set_, then this request MAY **also** be executed as an
+    /// [External Contract Call](https://github.com/near/NEPs/blob/master/neps/nep-0667.md)
+    /// via [`__external_call()`](crate::contract::WalletImpl::__external_call) method,
+    /// in which case the wallet's account will incur gas costs for the whole transaction.
+    ///
+    /// # Gas price
+    ///
+    /// There is no explicit maximum for gas price, but it's still implicitly limited by
+    /// [`created_at`](field@Self::created_at) and [`timeout`](field@Self::timeout) fields:
+    /// given a fixed block time, a signer can check the current gas price at the time of signing
+    /// and estimate a maximum gas price for block at `created_at + timeout` according to the
+    /// [formula](https://docs.near.org/protocol/transactions/gas#gas-price) assuming that each
+    /// block is full. Regular transactions authorized by access keys cap the gas price implicitly
+    /// in a similar way using `recent_block_hash` field.
     #[cfg_attr(
         feature = "serde",
         serde(default, skip_serializing_if = "::core::ops::Not::not")
@@ -58,7 +69,7 @@ pub struct RequestMessage {
     /// MUST be equal to `chain_id` of the network.
     pub chain_id: ChainId,
 
-    /// Signer id.
+    /// Signer ID.
     ///
     /// MUST be equal to the `AccountId` of the wallet-contract instance
     /// executing this request.
@@ -83,6 +94,17 @@ pub struct RequestMessage {
     /// usage and, hopefully, fit into ZBA limits.
     pub nonce: u32,
 
+    /// UNIX timestamp when this request was created (in RFC-3339 format).
+    ///
+    /// # Optimal lag
+    ///
+    /// The contract ensures that `now() - timeout <= created_at <= now()`,
+    /// where `now()` is the current block timestamp. Due to the desentralized
+    /// nature of consensus in blockchains, block timestamps usually lag a
+    /// bit behind the actual time when it's produced. As a result, clients
+    /// are recommended to set `created_at` slightly (e.g. 60 seconds) before
+    /// the actual time of signing, so that it doesn't fail on-chain if it
+    /// arrives too fast.
     #[cfg_attr(
         feature = "arbitrary",
         arbitrary(with = ::arbitrary_with::As::<RangeNanos::<0>>::arbitrary),
@@ -101,20 +123,12 @@ pub struct RequestMessage {
             )))
         )
     )]
-
-    /// Timestamp when this request was created (in RFC-3339 format).
-    ///
-    /// # Optimal lag
-    ///
-    /// The contract ensures that `now() - timeout <= created_at <= now()`,
-    /// where `now()` is the current block timestamp. Due to the desentralized
-    /// nature of consensus in blockchains, block timestamps usually lag a
-    /// bit behind the actual time when it's produced. As a result, clients
-    /// are recommended to set `created_at` slightly (e.g. 60 seconds) before
-    /// the actual time of signing, so that it doesn't fail on-chain if it
-    /// arrives too fast.
     pub created_at: Timestamp,
 
+    /// Maximum timeout for validity of this request after `created_at`.
+    ///
+    /// The actual timeout for the request is `min(msg.timeout, contract.timeout)`
+    /// to prevent replay attacks.
     #[cfg_attr(
         feature = "borsh",
         borsh(
@@ -134,17 +148,13 @@ pub struct RequestMessage {
         serde_as(as = "DurationSeconds"),
         serde(rename = "timeout_secs")
     )]
-    /// Maximum timeout for validity of this request after `created_at`.
-    ///
-    /// The actual timeout for the request is `min(msg.timeout, contract.timeout)`
-    /// to prevent replay attacks.
     pub timeout: Duration,
 
     /// Request to execute
     pub request: Request,
 }
 
-impl RequestMessage {
+impl OnchainMessage {
     /// A prefix used for [canonical hash](Self::hash).
     pub const DOMAIN_SEPARATOR: &[u8] = b"NEAR_WALLET_CONTRACT/V1";
 
@@ -154,13 +164,18 @@ impl RequestMessage {
     /// SHA3-256(b"NEAR_WALLET_CONTRACT/V1" || borsh(msg))
     /// ```
     ///
+    /// # Panics
+    ///
+    /// Panics if the request cannot be Borsh-encoded. Use [`Self::try_hash`]
+    /// for untrusted messages.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// # use core::time::Duration;
-    /// # use defuse_wallet::{Request, RequestMessage, Timestamp};
+    /// # use defuse_wallet::{Request, OnchainMessage, Timestamp};
     /// # use hex_literal::hex;
-    /// let msg = RequestMessage {
+    /// let msg = OnchainMessage {
     ///     pay_for_gas: false,
     ///     chain_id: "mainnet".to_string(),
     ///     signer_id: "0s0000000000000000000000000000000000000000".parse().unwrap(),
@@ -176,15 +191,21 @@ impl RequestMessage {
     /// );
     /// ```
     #[cfg(all(feature = "digest", feature = "borsh"))]
+    #[inline]
     pub fn hash(&self) -> [u8; 32] {
-        use defuse_digest::{Digest, sha3::Sha3_256};
+        self.try_hash().expect("borsh: failed to serialize")
+    }
+
+    /// Compute the [canonical hash](Self::hash), returning an error if the
+    /// message cannot be borsh-encoded (e.g. `timeout` exceeds `u32::MAX` seconds).
+    #[cfg(all(feature = "digest", feature = "borsh"))]
+    pub fn try_hash(&self) -> borsh::io::Result<[u8; 32]> {
         use digest_io::IoWrapper;
+        use near_digest::{Digest, sha3::Sha3_256};
 
         let mut hasher = IoWrapper(Sha3_256::new_with_prefix(Self::DOMAIN_SEPARATOR));
-        // serialize directly to hasher
-        ::borsh::to_writer(&mut hasher, self).expect("borsh: failed to serialize");
-
-        hasher.0.finalize().into()
+        borsh::to_writer(&mut hasher, self)?;
+        Ok(hasher.0.finalize().into())
     }
 
     /// Get a deadline for delivering this message to the wallet contract.
@@ -209,6 +230,8 @@ impl RequestMessage {
 /// NEP-641 authorization for [`Wallet`](crate::contract::Wallet) contract.
 #[cfg_attr(
     feature = "serde",
+    ::cfg_eval::cfg_eval,
+    ::serde_with::serde_as,
     derive(::serde::Serialize, ::serde::Deserialize),
     cfg_attr(feature = "schemars-v0_8", derive(::schemars::JsonSchema)),
     serde(rename_all = "snake_case")
@@ -221,7 +244,8 @@ pub enum WalletAuthorization {
         /// Offchain Message
         msg: OffchainMessage,
         /// Proof (i.e. signature)
-        proof: String,
+        #[cfg_attr(feature = "serde", serde_as(as = "::serde_with::base64::Base64"))]
+        proof: Vec<u8>,
     },
 
     /// Authorize via pending sub-authorization on an **enabled** extension.
@@ -308,7 +332,7 @@ mod tests {
         hex!("7c8560b51380551676a54dac49dcc1e009af3020556cde8e1e2172782ffd6775"),
     )]
     fn json_hash(#[case] json: &str, #[case] hash: [u8; 32]) {
-        let msg: RequestMessage = serde_json::from_str(json).unwrap();
+        let msg: OnchainMessage = serde_json::from_str(json).unwrap();
         assert_eq!(msg.hash(), hash);
     }
 }

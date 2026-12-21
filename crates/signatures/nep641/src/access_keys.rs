@@ -10,9 +10,8 @@ use defuse_crypto::{
     fmt::{ParseCurveError, TypedCurve, checked_base58_decode_array},
     secp256k1::{Secp256k1, Secp256k1RecoverableSignature, Secp256k1UncompressedPublicKey},
 };
-use defuse_digest::{Digest, sha3::Keccak256};
 use defuse_nep413::Nep413;
-use near_account_id::AccountId;
+use near_global_contracts::PublicKeyHandle;
 
 use crate::OffchainMessage;
 
@@ -30,8 +29,8 @@ pub struct AccessKeyAuthorization {
     /// Signed offchain message
     pub msg: OffchainMessage,
 
-    /// Signature schema and additional metadata used during signing process
-    pub via: AccessKeySchema,
+    /// Signature scheme and additional metadata used during signing process
+    pub via: AccessKeyScheme,
 
     /// Access key with `FullAccess` permission
     pub access_key: PublicKey,
@@ -41,7 +40,7 @@ pub struct AccessKeyAuthorization {
 }
 
 impl AccessKeyAuthorization {
-    /// Verify the signature according to the signature schema used
+    /// Verify the signature according to the signature scheme used
     #[must_use = "check if verification passed"]
     #[inline]
     pub fn verify(&self) -> bool {
@@ -69,7 +68,7 @@ const _: () = {
     }
 };
 
-/// Signature schema and additional metadata used during signing of [`AccessKeyAuthorization`].
+/// signature scheme and additional metadata used during signing of [`AccessKeyAuthorization`].
 #[cfg_attr(
     feature = "serde",
     derive(::serde::Serialize, ::serde::Deserialize),
@@ -79,8 +78,8 @@ const _: () = {
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum AccessKeySchema {
-    /// [NEP-413](https://github.com/near/NEPs/blob/master/neps/nep-0413.md) signing schema.
+pub enum AccessKeyScheme {
+    /// [NEP-413](https://github.com/near/NEPs/blob/master/neps/nep-0413.md) signing scheme.
     Nep413 {
         /// Optional callback URL, applicable to browser wallets. The URL to call after the signing
         /// process.
@@ -92,7 +91,7 @@ pub enum AccessKeySchema {
     },
 }
 
-impl AccessKeySchema {
+impl AccessKeyScheme {
     /// Verify the signature
     #[must_use = "check if verification passed"]
     fn verify(&self, msg: &OffchainMessage, public_key: &PublicKey, signature: &Signature) -> bool {
@@ -150,25 +149,6 @@ pub enum PublicKey {
     // TODO: MlDsa65 (full, not hashed) = 2,
 }
 
-impl PublicKey {
-    /// Derive implicit account ID from this public key
-    #[inline]
-    pub fn to_implicit_account_id(&self) -> AccountId {
-        match self {
-            Self::Ed25519(pk) => {
-                // https://docs.near.org/concepts/protocol/account-id#implicit-address
-                hex::encode(pk)
-            }
-            Self::Secp256k1(pk) => {
-                // https://ethereum.org/en/developers/docs/accounts/#account-creation
-                format!("0x{}", hex::encode(&Keccak256::digest(pk)[12..32]))
-            }
-        }
-        .try_into()
-        .unwrap_or_else(|_| unreachable!())
-    }
-}
-
 impl Debug for PublicKey {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -206,6 +186,23 @@ impl FromStr for PublicKey {
                 .map(Into::into),
             _ => Err(ParseCurveError::WrongCurveType),
         }
+    }
+}
+
+impl From<&PublicKey> for PublicKeyHandle {
+    #[inline]
+    fn from(pk: &PublicKey) -> Self {
+        match pk {
+            PublicKey::Ed25519(pk) => Self::ED25519(pk.0),
+            PublicKey::Secp256k1(pk) => Self::SECP256K1(pk.0),
+        }
+    }
+}
+
+impl From<PublicKey> for PublicKeyHandle {
+    #[inline]
+    fn from(pk: PublicKey) -> Self {
+        (&pk).into()
     }
 }
 
@@ -281,7 +278,7 @@ const _: () = {
             match pk {
                 NearPublicKey::Ed25519(pk) => Some(Self::Ed25519(pk.into())),
                 NearPublicKey::Secp256k1(pk) => Some(Self::Secp256k1(pk.into())),
-                NearPublicKey::MlDsa65(_) => None,
+                _ => None,
             }
         }
     }

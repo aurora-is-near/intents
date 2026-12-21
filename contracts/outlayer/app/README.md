@@ -4,7 +4,7 @@ A per-app code configuration contract, deployed as one [NEP-591 global contract]
 
 ## Overview
 
-An Outlayer App instance is a [NEP-616 deterministic account](https://github.com/near/NEPs/blob/master/neps/nep-0616.md) derived from its `StateInit`. The `StateInit` encodes the initial contract state, uniquely identifying the instance — two instances with the same `admin_id`, `code_hash`, and `code_url` will share the same address.
+An Outlayer App instance is a [NEP-655 universal account](https://github.com/near/NEPs/blob/master/neps/nep-0655.md) derived from its `UniversalStateInit`. The `UniversalStateInit` encodes the initial contract state, uniquely identifying the instance — two instances with the same `admin_id`, `code_hash`, and `code_url` will share the same address.
 
 One admin account manages the instance: it approves the expected code hash and sets the URL where the binary can be fetched. The URL can be an HTTPS link or a `data:` URI embedding the binary inline.
 
@@ -41,6 +41,7 @@ Transfers control to a new admin. Admin-only, requires 1 yoctoNEAR. Emits `Trans
 - `oa_admin_id()` — current admin
 - `oa_code_hash()` — approved hash (hex)
 - `oa_code_url()` — current code URL
+- `oa_code_metadata()` returns `code_hash` (approved SHA-256 in hex) and `code_url`.
 
 ## Events
 

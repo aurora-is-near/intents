@@ -25,8 +25,11 @@ pub enum ContractError {
     #[error("invalid path")]
     InvalidPath,
 
-    #[error("invalid signature")]
-    InvalidSignature,
+    #[error("invalid proof")]
+    InvalidProof,
+
+    #[error("invalid message")]
+    InvalidMessage,
 
     #[error("invalid signer_id: {0}")]
     InvalidSignerId(AccountId),
@@ -49,6 +52,9 @@ pub enum ContractError {
 
     #[error("this signature mode is already set")]
     ThisSignatureModeAlreadySet,
+
+    #[error("this request does not authorize gas payment, use a relayer instead")]
+    UnauthorizedGasPayment,
 
     #[error("unsupported promise action")]
     UnsupportedPromiseAction,

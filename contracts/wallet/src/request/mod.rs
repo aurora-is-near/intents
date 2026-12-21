@@ -8,8 +8,7 @@ pub use defuse_near_promise::*;
 /// [promises](NearPromise) to create.
 ///
 /// Used directly by [extensions](crate::contract::Wallet::w_execute_extension)
-/// and wrapped in [`RequestMessage`](crate::RequestMessage) for
-/// [signed requests](crate::contract::Wallet::w_execute_signed).
+/// and wrapped in signed [on-chain messages](crate::OnchainMessage).
 #[cfg_attr(feature = "arbitrary", derive(::arbitrary::Arbitrary))]
 #[cfg_attr(
     feature = "serde",
@@ -80,6 +79,7 @@ impl Request {
 
     /// Returns an esitmate of mininum gas required to execute all
     /// promises in this request
+    #[cfg(feature = "borsh")]
     pub fn estimate_gas(&self) -> Gas {
         const BASE: Gas = Gas::from_tgas(5);
         const PER_INTERNAL_OP: Gas = Gas::from_ggas(100);
@@ -96,12 +96,14 @@ impl Request {
 }
 
 impl Extend<WalletOp> for Request {
+    #[inline]
     fn extend<T: IntoIterator<Item = WalletOp>>(&mut self, iter: T) {
         self.internal.extend(iter);
     }
 }
 
 impl FromIterator<WalletOp> for Request {
+    #[inline]
     fn from_iter<T: IntoIterator<Item = WalletOp>>(iter: T) -> Self {
         let mut r = Self::new();
         r.extend(iter);
@@ -110,12 +112,14 @@ impl FromIterator<WalletOp> for Request {
 }
 
 impl Extend<NearPromise> for Request {
+    #[inline]
     fn extend<T: IntoIterator<Item = NearPromise>>(&mut self, iter: T) {
         self.external.extend(iter);
     }
 }
 
 impl FromIterator<NearPromise> for Request {
+    #[inline]
     fn from_iter<T: IntoIterator<Item = NearPromise>>(iter: T) -> Self {
         let mut r = Self::new();
         r.extend(iter);

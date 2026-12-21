@@ -10,7 +10,7 @@ use defuse_crypto::{
     p256::{P256, P256UncompressedPublicKey},
     secp256k1::{Secp256k1, Secp256k1UncompressedPublicKey},
 };
-use defuse_digest::{Digest, sha3::Keccak256};
+use near_digest::{Digest, sha3::Keccak256};
 use serde_with::{DeserializeFromStr, SerializeDisplay};
 
 use crate::{AccountId, AccountIdRef};
@@ -209,7 +209,7 @@ const _: () = {
             match pk {
                 NearPublicKey::Ed25519(pk) => Self::Ed25519(pk.into()),
                 NearPublicKey::Secp256k1(pk) => Self::Secp256k1(pk.into()),
-                NearPublicKey::MlDsa65(_) => panic!("unsupported public key type"),
+                _ => panic!("unsupported public key type"),
             }
         }
     }
