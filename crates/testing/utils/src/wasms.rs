@@ -56,6 +56,10 @@ pub static WALLET_ED25519_WASM: LazyLock<Vec<u8>> =
 pub static WALLET_NO_SIGN_WASM: LazyLock<Vec<u8>> =
     LazyLock::new(|| read_wasm(&ReadWasmMode::BuildArtifact, "defuse-wallet-no-sign.wasm"));
 
+#[cfg(feature = "wallet")]
+pub static WALLET_POLICY_WASM: LazyLock<Vec<u8>> =
+    LazyLock::new(|| read_wasm(&ReadWasmMode::BuildArtifact, "defuse-wallet-policy.wasm"));
+
 #[cfg(feature = "poa")]
 pub static POA_FACTORY_WASM: LazyLock<Vec<u8>> =
     LazyLock::new(|| read_wasm(&ReadWasmMode::BuildArtifact, "defuse-poa-factory.wasm"));

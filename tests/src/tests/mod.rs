@@ -15,3 +15,6 @@ mod utils;
 
 #[cfg(feature = "outlayer")]
 mod outlayer_app;
+
+#[cfg(feature = "wallet-policy")]
+mod wallet_policy;

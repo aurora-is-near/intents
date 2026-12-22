@@ -39,7 +39,7 @@ pub enum WalletEvent<'a> {
         by: Actor<'a>,
     },
 
-    /// Signature mode mode has been set.
+    /// Signature mode has been set.
     #[cfg_attr(feature = "near-contract", event_version("1.0.0"))]
     SignatureModeSet {
         /// Whether the signature has been enabled or disabled.

@@ -11,6 +11,7 @@ members = [
   "contracts/poa/token",
   "contracts/treasury-logger",
   "contracts/wallet",
+  "contracts/wallet/extensions/policy",
   "contracts/wallet/signatures/ed25519",
   "contracts/wallet/signatures/no-sign",
   "contracts/wallet/signatures/webauthn",
@@ -81,6 +82,7 @@ defuse-poa-token.path = "contracts/poa/token"
 defuse-wallet.path = "contracts/wallet"
 defuse-wallet-ed25519.path = "contracts/wallet/signatures/ed25519"
 defuse-wallet-no-sign.path = "contracts/wallet/signatures/no-sign"
+defuse-wallet-policy.path = "contracts/wallet/extensions/policy"
 defuse-wallet-webauthn.path = "contracts/wallet/signatures/webauthn"
 defuse-wallet-webauthn-ed25519.path = "contracts/wallet/signatures/webauthn/ed25519"
 defuse-wallet-webauthn-p256.path = "contracts/wallet/signatures/webauthn/p256"
@@ -179,6 +181,7 @@ pairing = "0.24"
 proptest = "1.5"
 rand = "0.10.2"
 rand_core = "0.10.1"
+rhai = { version = "1.27.0", default-features = false }
 ripemd = "0.2"
 rstest = "0.26"
 schemars = { version = "0.8", default-features = false }

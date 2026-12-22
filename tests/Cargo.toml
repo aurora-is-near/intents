@@ -20,6 +20,10 @@ defuse-near-utils.workspace = true
 defuse-randomness.workspace = true
 defuse-sandbox = { workspace = true }
 defuse-test-utils = { workspace = true, features = ["near-contract"] }
+defuse-wallet = { workspace = true, features = ["json"], optional = true }
+defuse-wallet-ed25519 = { workspace = true, features = ["signer"], optional = true }
+defuse-wallet-policy = { workspace = true, features = ["borsh"], optional = true }
+defuse-wallet-sdk = { workspace = true, features = ["near-kit"], optional = true }
 derive_more.workspace = true
 futures = "0.3"
 impl-tools.workspace = true
@@ -28,6 +32,7 @@ multi-token-receiver-stub = { path = "contracts/multi-token-receiver-stub" }
 near-account-id = { workspace = true, features = ["arbitrary"] }
 near-contract-standards.workspace = true
 near-digest = { workspace = true, features = ["sha2"] }
+rand = { workspace = true, features = ["sys_rng"], optional = true }
 rstest.workspace = true
 serde_json.workspace = true
 strum.workspace = true
@@ -42,6 +47,7 @@ default = [
   "long",
   "outlayer",
   "poa",
+  "wallet-policy",
 ]
 
 defuse = [
@@ -62,5 +68,13 @@ escrow-swap = [
 imt = ["defuse", "defuse-sandbox/imt"]
 outlayer = ["defuse-sandbox/outlayer", "defuse-test-utils/outlayer"]
 poa = ["defuse-sandbox/poa", "defuse-test-utils/poa"]
+wallet-policy = [
+  "defuse-test-utils/wallet",
+  "dep:defuse-wallet",
+  "dep:defuse-wallet-ed25519",
+  "dep:defuse-wallet-policy",
+  "dep:defuse-wallet-sdk",
+  "dep:rand",
+]
 
 long = []

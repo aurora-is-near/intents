@@ -1,0 +1,47 @@
+lints.workspace = true
+
+[package]
+name = "defuse-wallet-policy"
+edition.workspace = true
+version = "0.1.0"
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+defuse-wallet.workspace = true
+rhai = { workspace = true, features = ["std", "no_float", "no_module", "no_function", "no_time", "no_custom_syntax", "no_optimize"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+borsh = { workspace = true, features = ["derive"], optional = true }
+near-sdk = { workspace = true, optional = true }
+
+[features]
+abi = ["borsh", "borsh/unstable__schema", "defuse-wallet/abi", "near-sdk?/abi"]
+borsh = ["defuse-wallet/borsh", "dep:borsh"]
+
+contract = ["borsh", "defuse-wallet/near-contract", "dep:near-sdk"]
+
+[dev-dependencies]
+defuse-wallet-policy = { path = ".", features = ["abi", "contract"] }
+
+near-sdk = { workspace = true, features = ["unit-testing"] }
+
+[package.metadata.near.reproducible_build]
+image = "sourcescan/cargo-near:0.22.0-rust-1.97.1"
+image_digest = "sha256:7467038bdddc86484b73b416eeadce926ff59013e128e53dec5a19e1cb4b2234"
+passed_env = []
+container_build_command = [
+  "cargo",
+  "near",
+  "build",
+  "non-reproducible-wasm",
+  "--locked",
+  "--no-default-features",
+  "--features=contract",
+  "--abi-features=abi,contract",
+]

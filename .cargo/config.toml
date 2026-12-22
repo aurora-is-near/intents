@@ -6,6 +6,9 @@ rustflags = ["--remap-path-prefix=.=src", "--remap-path-prefix=${HOME}=/"]
 DEFUSE_USE_OUT_DIR = { value = "res", relative = true }
 # Used in build script
 DEFUSE_OUT_DIR = { value = "res", relative = true }
+# Fixes the seed that `ahash` (a dependency of `rhai`) draws at compile time.
+# Without it, every clean build of `defuse-wallet-policy` has a different hash.
+CONST_RANDOM_SEED = "defuse-wallet-policy"
 
 [alias]
 integration-tests = "test -p defuse-tests --no-default-features --features"
